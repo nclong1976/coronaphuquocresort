@@ -10,6 +10,7 @@ export const CASINO_SCREEN_TO_GAME_ID: Record<string, string> = {
   russian: 'russianpoker',
   xidach: 'blackjack',
   baicao: 'baicao',
+  baccarat: 'baccarat',
   tigerbaccarat: 'tigerbaccarat',
   /** API Long Hổ dùng dragontiger cho giới hạn / bật tắt thực tế */
   baccaratlongho: 'dragontiger',

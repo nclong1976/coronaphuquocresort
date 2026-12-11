@@ -5,9 +5,9 @@
  * và thanh số dư.
  *
  * Mọi chuyển động của dealer được dựng từ đúng các lá bài của ván hiện tại:
- *   rút lá từ shoe → trượt lá úp trên nỉ tới ô (lá Nhà Con chuyền sang tay trái) → lật ngửa,
+ *   tay trái rút lá từ cỗ bài tay phải đang cầm → trượt lá úp trên nỉ tới ô → lật ngửa,
  *   lần lượt P1 → B1 → P2 → B2 → (lá thứ 3 Nhà Con) → (lá thứ 3 Nhà Cái),
- *   sau đó camera zoom cận bài, hai tay dealer xòe trên bàn, băng kết quả hiện lên,
+ *   sau đó camera zoom cận bài, dealer ngửa lòng bàn tay giới thiệu bên thắng, băng kết quả hiện lên,
  *   rồi thu bài về khay bỏ bài.
  *
  * Đã đăng nhập: kết quả lấy từ server (`/api/games/baccarat`), số dư theo ví thật.
@@ -25,18 +25,13 @@ import { useStore } from '../store/useStore';
 // Bàn chơi & dealer
 // ---------------------------------------------------------------------------
 
-type HairStyle = 'long' | 'bun' | 'short';
-
 interface TableConfig {
   id: string;
   name: string;
   dealer: string;
   skin: string;
-  hair: string;
-  hairStyle: HairStyle;
-  /** Màu trang phục. Váy cộc tay để lộ cánh tay, vest thì tay áo dài. */
-  outfit: string;
-  outfitStyle: 'dress' | 'vest';
+  /** Màu cà vạt của dealer (vest tối, sơ mi trắng). */
+  tie: string;
   felt: string;
   feltDark: string;
   min: number;
@@ -46,7 +41,7 @@ interface TableConfig {
 }
 
 /** Trò chơi chỉ có một bàn duy nhất. */
-const TABLE: TableConfig = { id: 'bac01', name: 'Baccarat', dealer: 'Linh', skin: '#f1c9a5', hair: '#a8773f', hairStyle: 'long', outfit: '#c81e1e', outfitStyle: 'dress', felt: '#c9a24a', feltDark: '#8a6420', min: 10, max: 5000, speed: 1 };
+const TABLE: TableConfig = { id: 'bac01', name: 'Baccarat', dealer: 'Minh', skin: '#e2a983', tie: '#b3123a', felt: '#13894a', feltDark: '#05401f', min: 10, max: 5000, speed: 1 };
 
 // ---------------------------------------------------------------------------
 // Bài & luật
@@ -145,12 +140,14 @@ const W = 640;
 const H = 360;
 type Pt = { x: number; y: number };
 
-const SHOE: Pt = { x: 552, y: 238 };
-const SHOE_MOUTH: Pt = { x: 526, y: 252 };
-const TRAY: Pt = { x: 90, y: 240 };
-const HANDOFF: Pt = { x: 318, y: 268 };
-const REST_L: Pt = { x: 290, y: 236 };
-const REST_R: Pt = { x: 350, y: 236 };
+const TRAY: Pt = { x: 150, y: 214 };
+/** Tay phải (phía người xem) cầm cỗ bài trước người, tay trái đặt cạnh — như ảnh mẫu. */
+const DECK_HOLD: Pt = { x: 382, y: 212 };
+const REST_L: Pt = { x: 300, y: 222 };
+const REST_R: Pt = DECK_HOLD;
+/** Tư thế mời: tay trái duỗi về phía khách, ngửa lòng bàn tay. */
+const WELCOME_L: Pt = { x: 236, y: 300 };
+const HANDOFF: Pt = { x: 300, y: 254 };
 const CARD_Y = 288;
 const SLOTS: Record<SlotKey, Pt> = {
   P1: { x: 150, y: CARD_Y },
@@ -163,16 +160,16 @@ const SLOTS: Record<SlotKey, Pt> = {
 const SLOT_ORDER: SlotKey[] = ['P1', 'P2', 'P3', 'B1', 'B2', 'B3'];
 const CARD_W = 54;
 const CARD_H = 76;
-const ARM = 96; // cánh tay trên = cẳng tay
-const SHOULDER_L: Pt = { x: 274, y: 158 };
-const SHOULDER_R: Pt = { x: 366, y: 158 };
+const ARM = 140; // cánh tay trên = cẳng tay (vai nằm sát mép trên khung hình)
+const SHOULDER_L: Pt = { x: 196, y: 62 };
+const SHOULDER_R: Pt = { x: 444, y: 62 };
 const ZOOM = 1.5;
 
 const pctX = (x: number) => `${(x / W) * 100}%`;
 const pctY = (y: number) => `${(y / H) * 100}%`;
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
-/** IK 2 khớp: path vai → khuỷu → bàn tay (khuỷu hướng ra ngoài) + đoạn tay áo. */
+/** IK 2 khớp: tay áo vest (vai → khuỷu → cổ tay áo), cổ tay áo sơ mi và cổ tay. */
 function armGeometry(s: Pt, h: Pt, side: 'L' | 'R') {
   const dx = h.x - s.x;
   const dy = h.y - s.y;
@@ -181,14 +178,14 @@ function armGeometry(s: Pt, h: Pt, side: 'L' | 'R') {
   const base = Math.atan2(dy, dx);
   const ang = base + (side === 'L' ? a : -a);
   const e = { x: s.x + ARM * Math.cos(ang), y: s.y + ARM * Math.sin(ang) };
-  const sleeve = { x: s.x + (e.x - s.x) * 0.42, y: s.y + (e.y - s.y) * 0.42 };
   const len = Math.hypot(h.x - e.x, h.y - e.y) || 1;
   const ux = (e.x - h.x) / len;
   const uy = (e.y - h.y) / len;
+  const at = (d: number) => `${r1(h.x + ux * d)} ${r1(h.y + uy * d)}`;
   return {
-    arm: `M${r1(s.x)} ${r1(s.y)} L${r1(e.x)} ${r1(e.y)} L${r1(h.x)} ${r1(h.y)}`,
-    shortSleeve: `M${r1(s.x)} ${r1(s.y)} L${r1(sleeve.x)} ${r1(sleeve.y)}`,
-    cuff: `M${r1(h.x + ux * 16)} ${r1(h.y + uy * 16)} L${r1(h.x + ux * 7)} ${r1(h.y + uy * 7)}`,
+    sleeve: `M${r1(s.x)} ${r1(s.y)} L${r1(e.x)} ${r1(e.y)} L${at(44)}`,
+    cuff: `M${at(46)} L${at(30)}`,
+    wrist: `M${at(30)} L${at(8)}`,
   };
 }
 
@@ -212,13 +209,15 @@ interface Scene {
   lean: number;
   handL: Pt;
   handR: Pt;
-  /** Bàn tay xòe phẳng (mở bài) thay vì khum cầm bài. */
-  open: boolean;
+  poseL: HandPose;
+  poseR: HandPose;
+  /** Cỗ bài đặt xuống nỉ (để tay phải rảnh: gom bài, mời bên Nhà Cái). */
+  deckDown: boolean;
   dur: number;
   cards: TableCard[];
 }
 
-const INITIAL_SCENE: Scene = { lean: 0, handL: REST_L, handR: REST_R, open: false, dur: 0.4, cards: [] };
+const INITIAL_SCENE: Scene = { lean: -6, handL: WELCOME_L, handR: REST_R, poseL: 'palm', poseR: 'hold', deckDown: false, dur: 0.4, cards: [] };
 
 const CHIPS = [10, 50, 100, 500, 1000, 5000];
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -393,8 +392,6 @@ function BaccaratTable({
   const [scene, setScene] = useState<Scene>(INITIAL_SCENE);
   const [phase, setPhase] = useState<'betting' | 'dealing' | 'result'>('betting');
   const [message, setMessage] = useState(`Xin chào, tôi là ${table.dealer}. Mời quý khách đặt cược!`);
-  const [talking, setTalking] = useState(false);
-  const [gaze, setGaze] = useState<Pt>({ x: 0, y: 0 });
   const [chip, setChip] = useState(CHIPS.find((c) => c >= table.min) ?? table.min);
   const [bets, setBets] = useState<Record<Side, number>>({ PLAYER: 0, BANKER: 0, TIE: 0 });
   const [winner, setWinner] = useState<Side | null>(null);
@@ -437,91 +434,82 @@ function BaccaratTable({
 
   const say = useCallback((text: string) => {
     setMessage(text);
-    setTalking(true);
-    setTimeout(() => alive.current && setTalking(false), 1100);
   }, []);
-
-  const lookAt = (p: Pt) => setGaze({ x: Math.max(-1, Math.min(1, (p.x - 320) / 200)), y: Math.max(0, Math.min(1, (p.y - 180) / 100)) });
 
   const setCard = (id: number, patch: Partial<TableCard>) => (s: Scene): Partial<Scene> => ({
     cards: s.cards.map((c) => (c.id === id ? { ...c, ...patch } : c)),
   });
 
+  const addCard = (id: number, card: Card, slot: SlotKey, holder: Holder) =>
+    setScene((s) => ({ ...s, cards: [...s.cards, { id, card, slot, holder, faceUp: false, stack: 0, gone: false }] }));
+
   /**
-   * Rút một lá từ shoe, trượt úp trên mặt nỉ tới ô rồi lật ngửa.
-   * Tay phải rút bài; lá Nhà Con được chuyền qua tay trái ở giữa bàn.
+   * Chia một lá từ cỗ bài cầm tay rồi lật ngửa (theo tư thế ảnh mẫu: tay phải giữ cỗ bài,
+   * tay trái rút bài).
+   * - Lá Nhà Con: tay trái rút lá trên cùng của cỗ bài, trượt úp trên nỉ tới ô.
+   * - Lá Nhà Cái: tay phải đưa cỗ bài tới ô, ngón cái đẩy lá trên cùng xuống nỉ.
    */
   const dealAndReveal = useCallback(
     async (id: number, card: Card, slot: SlotKey) => {
       const target = SLOTS[slot];
       const isPlayer = slot[0] === 'P';
-
-      // 1. Tay phải với tới miệng shoe.
-      lookAt(SHOE);
-      await step(() => ({ open: false, lean: 26, handR: { x: SHOE_MOUTH.x + 6, y: SHOE_MOUTH.y - 6 }, handL: REST_L }), 0.36);
-      // 2. Kéo lá bài ra khỏi shoe, áp xuống nỉ.
-      setScene((s) => ({ ...s, cards: [...s.cards, { id, card, slot, holder: 'R', faceUp: false, stack: 0, gone: false }] }));
-      await step(() => ({ handR: { x: SHOE_MOUTH.x - 20, y: SHOE_MOUTH.y + 12 } }), 0.2);
+      const deckTop = { x: DECK_HOLD.x + DECK_OFFSET.x, y: DECK_HOLD.y + DECK_OFFSET.y };
 
       if (isPlayer) {
-        // 3a. Trượt lá bài tới giữa bàn, tay trái đón.
-        lookAt(HANDOFF);
-        await step(() => ({ lean: 0, handR: HANDOFF, handL: { x: HANDOFF.x - 26, y: HANDOFF.y + 4 } }), 0.4);
-        await step(setCard(id, { holder: 'L' }), 0.12, 30);
-        // 4a. Tay trái trượt lá bài vào ô Nhà Con, tay phải lui về.
-        lookAt(target);
-        await step((s) => ({ ...setCard(id, { holder: 'slot' })(s), lean: target.x < 180 ? -24 : -12, handL: { x: target.x, y: target.y - 4 }, handR: REST_R }), 0.4);
+        await step(() => ({ poseL: 'pinch', lean: 2, handR: DECK_HOLD, poseR: 'hold', handL: { x: deckTop.x - 12, y: deckTop.y - 26 } }), 0.34);
+        addCard(id, card, slot, 'L');
+        await step(() => ({ poseL: 'flat', handL: { x: deckTop.x - 44, y: deckTop.y - 18 } }), 0.2);
+        await step((s) => ({ ...setCard(id, { holder: 'slot' })(s), lean: target.x < 180 ? -16 : -8, handL: { x: target.x, y: target.y - 32 } }), 0.46);
       } else {
-        // 3b. Tay phải trượt thẳng lá bài vào ô Nhà Cái.
-        lookAt(target);
-        await step((s) => ({ ...setCard(id, { holder: 'slot' })(s), lean: target.x > 460 ? 24 : 14, handR: { x: target.x, y: target.y - 4 } }), 0.46);
+        addCard(id, card, slot, 'R');
+        await step(() => ({ poseL: 'flat', lean: target.x > 460 ? 16 : 8, handL: REST_L, handR: { x: target.x - DECK_OFFSET.x, y: target.y - DECK_OFFSET.y - 6 } }), 0.44);
+        await step(setCard(id, { holder: 'slot' }), 0.16, 20);
+        await step(() => ({ handR: { x: target.x - DECK_OFFSET.x + 6, y: target.y - 58 } }), 0.18, 0);
       }
 
-      // 5. Lật ngửa: ngón tay luồn mép dưới, lật lá bài lên.
-      const move = (p: Pt): Partial<Scene> => (isPlayer ? { handL: p } : { handR: p });
-      await step(() => move({ x: target.x + (isPlayer ? -8 : 8), y: target.y + 30 }), 0.18, 0);
-      setScene((s) => ({ ...s, ...setCard(id, { faceUp: true })(s) }));
-      await step(() => move({ x: target.x + (isPlayer ? -4 : 4), y: target.y - 26 }), 0.26, 180);
-      // 6. Rút tay khỏi lá bài để lộ mặt bài.
-      await step(() => move(isPlayer ? { x: target.x + 34, y: target.y - 50 } : { x: target.x - 34, y: target.y - 50 }), 0.22, 120);
+      // Lật ngửa: ngón tay kẹp mép dưới, lật lá bài lên rồi rút tay để lộ mặt bài.
+      if (isPlayer) {
+        await step(() => ({ poseL: 'pinch', handL: { x: target.x - 6, y: target.y + 4 } }), 0.2, 0);
+        setScene((s) => ({ ...s, ...setCard(id, { faceUp: true })(s) }));
+        await step(() => ({ handL: { x: target.x - 2, y: target.y - 44 } }), 0.26, 160);
+        await step(() => ({ poseL: 'flat', handL: { x: target.x + 30, y: target.y - 66 } }), 0.22, 80);
+      } else {
+        // Tay phải vẫn cầm cỗ bài: hất mép lá bằng ngón cái.
+        await step(() => ({ handR: { x: target.x - DECK_OFFSET.x + 4, y: target.y - 26 } }), 0.2, 0);
+        setScene((s) => ({ ...s, ...setCard(id, { faceUp: true })(s) }));
+        await step(() => ({ handR: { x: target.x - DECK_OFFSET.x + 10, y: target.y - 70 } }), 0.26, 160);
+        await step(() => ({ handR: DECK_HOLD }), 0.3, 0);
+      }
     },
     [step]
   );
 
-  const restHands = useCallback(() => step(() => ({ lean: 0, open: false, handL: REST_L, handR: REST_R }), 0.32), [step]);
+  const restHands = useCallback(() => step(() => ({ lean: 0, poseL: 'flat', poseR: 'hold', deckDown: false, handL: REST_L, handR: REST_R }), 0.32), [step]);
 
-  /** Thu bài: gom mỗi bên thành chồng, tay trái bỏ vào khay bên trái. */
+  /** Tư thế mời đặt cược: tay trái ngửa lòng bàn tay về phía khách, tay phải giữ cỗ bài. */
+  const welcome = useCallback(() => step(() => ({ lean: -6, poseL: 'palm', poseR: 'hold', deckDown: false, handL: WELCOME_L, handR: REST_R }), 0.5), [step]);
+
+  /** Thu bài: đặt cỗ bài xuống, tay trái gom bài Nhà Con, tay phải gom bài Nhà Cái chuyền sang, bỏ vào khay. */
   const collectCards = useCallback(async () => {
-    lookAt({ x: 320, y: CARD_Y });
-    await step(() => ({ open: false, lean: 0, handL: { x: SLOTS.P2.x, y: CARD_Y - 4 }, handR: { x: SLOTS.B2.x, y: CARD_Y - 4 } }), 0.4);
-    await step(
-      (s) => {
-        const p = s.cards.filter((c) => c.slot[0] === 'P');
-        const b = s.cards.filter((c) => c.slot[0] === 'B');
-        return {
-          cards: s.cards.map((c) => {
-            const group = c.slot[0] === 'P' ? p : b;
-            return { ...c, holder: (c.slot[0] === 'P' ? 'L' : 'R') as Holder, stack: group.findIndex((g) => g.id === c.id) };
-          }),
-          handL: { x: SLOTS.P2.x + 14, y: CARD_Y - 8 },
-          handR: { x: SLOTS.B2.x - 14, y: CARD_Y - 8 },
-        };
-      },
-      0.28
-    );
-    lookAt(TRAY);
-    await step(() => ({ lean: -26, handL: { x: TRAY.x + 10, y: TRAY.y + 6 }, handR: { x: HANDOFF.x + 30, y: HANDOFF.y } }), 0.46);
-    await step((s) => ({ cards: s.cards.map((c) => (c.holder === 'L' ? { ...c, holder: 'tray' as Holder, gone: true } : c)) }), 0.2);
-    lookAt(HANDOFF);
-    await step(() => ({ lean: -4, handL: { x: HANDOFF.x - 24, y: HANDOFF.y + 2 }, handR: HANDOFF }), 0.38);
-    await step((s) => ({ cards: s.cards.map((c) => (c.holder === 'R' ? { ...c, holder: 'L' as Holder } : c)), handR: REST_R }), 0.2);
-    lookAt(TRAY);
-    await step(() => ({ lean: -26, handL: { x: TRAY.x + 10, y: TRAY.y + 6 } }), 0.42);
-    await step((s) => ({ cards: s.cards.map((c) => ({ ...c, holder: 'tray' as Holder, gone: true })) }), 0.2);
-    lookAt({ x: 320, y: 220 });
-    await restHands();
-    setScene((s) => ({ ...s, cards: [] }));
-  }, [step, restHands]);
+    const gather = (side: 'P' | 'B', holder: Holder) => (s: Scene): Partial<Scene> => {
+      const group = s.cards.filter((c) => c.slot[0] === side);
+      return { cards: s.cards.map((c) => (c.slot[0] === side ? { ...c, holder, stack: group.findIndex((g) => g.id === c.id) } : c)) };
+    };
+    const dropL = (s: Scene): Partial<Scene> => ({ cards: s.cards.map((c) => (c.holder === 'L' ? { ...c, holder: 'tray' as Holder, gone: true } : c)) });
+
+    // Đặt cỗ bài xuống nỉ để rảnh tay phải.
+    await step(() => ({ lean: 0, poseL: 'flat', handL: REST_L, handR: DECK_HOLD }), 0.3);
+    setScene((s) => ({ ...s, deckDown: true, poseR: 'flat' }));
+    await step(() => ({ handL: { x: SLOTS.P2.x, y: CARD_Y - 30 }, handR: { x: SLOTS.B2.x, y: CARD_Y - 30 } }), 0.42);
+    await step((s) => ({ ...gather('P', 'L')(s), ...{ cards: gather('B', 'R')({ ...s, ...gather('P', 'L')(s) } as Scene).cards }, handL: { x: SLOTS.P2.x + 14, y: CARD_Y - 36 }, handR: { x: SLOTS.B2.x - 14, y: CARD_Y - 36 } }), 0.3);
+    await step(() => ({ lean: -12, handL: { x: TRAY.x + 6, y: TRAY.y - 24 }, handR: { x: HANDOFF.x + 40, y: HANDOFF.y - 30 } }), 0.46);
+    await step(dropL, 0.2);
+    await step(() => ({ lean: -4, handL: { x: HANDOFF.x - 6, y: HANDOFF.y - 30 }, handR: { x: HANDOFF.x + 26, y: HANDOFF.y - 30 } }), 0.34);
+    await step((s) => ({ cards: s.cards.map((c) => (c.holder === 'R' ? { ...c, holder: 'L' as Holder } : c)) }), 0.14);
+    await step(() => ({ lean: -12, handL: { x: TRAY.x + 6, y: TRAY.y - 24 }, handR: DECK_HOLD }), 0.46);
+    await step(dropL, 0.2);
+    setScene((s) => ({ ...s, cards: [], deckDown: false, poseR: 'hold' }));
+  }, [step]);
 
   // --- Kịch bản một ván -----------------------------------------------------
 
@@ -557,16 +545,20 @@ function BaccaratTable({
         say(`Nhà Cái ${o.bankerScore} điểm.`);
       }
 
-      // Kết quả: hai bàn tay xòe trên mặt bàn, camera zoom cận bài.
-      lookAt({ x: 320, y: CARD_Y });
-      await step(() => ({ lean: 0, open: true, handL: { x: 236, y: 214 }, handR: { x: 404, y: 214 } }), 0.45);
+      // Kết quả: camera zoom cận bài; dealer ngửa lòng bàn tay giới thiệu bên thắng.
+      // Bên Nhà Cái: đặt cỗ bài xuống để dùng tay phải.
       setWinner(o.result);
       setZoom(true);
+      if (o.result === 'BANKER') {
+        await step(() => ({ poseL: 'flat', handL: REST_L, handR: DECK_HOLD }), 0.25);
+        setScene((s) => ({ ...s, deckDown: true }));
+        await step(() => ({ lean: 6, poseR: 'palm', handR: { x: 430, y: 336 } }), 0.55);
+      } else {
+        const at = o.result === 'PLAYER' ? { x: 210, y: 336 } : { x: 320, y: 338 };
+        await step(() => ({ lean: o.result === 'PLAYER' ? -8 : 0, poseL: 'palm', handL: at, poseR: 'hold', handR: REST_R }), 0.55);
+      }
       say(o.result === 'TIE' ? `Hòa ${o.playerScore} – ${o.bankerScore}!` : o.result === 'PLAYER' ? `Nhà Con thắng ${o.playerScore} – ${o.bankerScore}!` : `Nhà Cái thắng ${o.bankerScore} – ${o.playerScore}!`);
       await sleep(900);
-      // Hai tay khẽ trượt về phía bên thắng.
-      const toward = o.result === 'PLAYER' ? -24 : o.result === 'BANKER' ? 24 : 0;
-      await step((s) => ({ handL: { x: s.handL.x + toward, y: 218 }, handR: { x: s.handR.x + toward, y: 218 } }), 0.6);
     },
     [dealAndReveal, restHands, say, step, k]
   );
@@ -641,6 +633,7 @@ function BaccaratTable({
       setBets({ PLAYER: 0, BANKER: 0, TIE: 0 });
       setPhase('betting');
       say('Mời quý khách đặt cược!');
+      await welcome();
     } catch {
       // Rời bàn giữa ván: kết quả đã được ghi nhận, chỉ dừng hoạt cảnh.
       if (alive.current && token) void syncBalance();
@@ -673,7 +666,7 @@ function BaccaratTable({
           transition={{ duration: 0.9, ease: 'easeInOut' }}
           style={{ transformOrigin: `50% ${(CARD_Y / H) * 100}%` }}
         >
-          <TableScene table={table} scene={scene} gaze={gaze} talking={talking} />
+          <TableScene table={table} scene={scene} />
         </motion.div>
 
         {/* Thanh trên */}
@@ -897,107 +890,261 @@ function BetPanel({
 }
 
 // ---------------------------------------------------------------------------
-// Vẽ khung hình: phông nền, dealer, nỉ bàn, cánh tay, lá bài
+// Vẽ khung hình kiểu "camera ngang mặt bàn" (theo ảnh mẫu): người chia bài chỉ thấy từ
+// ngực trở xuống, vest tối + cà vạt đỏ, hai tay cầm cỗ bài giữa bàn nỉ xanh, hai bên là
+// các chồng phỉnh. Vẽ bằng chuyển sắc / đổ bóng cho cảm giác thật, không có khuôn mặt.
 // ---------------------------------------------------------------------------
 
-function StaticBackdrop({ table }: { table: TableConfig }) {
-  const id = `wall-${table.id}`;
+const SKIN = { light: '#f5cfb0', base: '#e2a983', shade: '#b4744f', line: '#7a4128', nail: '#f7ddd0' };
+
+function SceneDefs({ table }: { table: TableConfig }) {
+  return (
+    <defs>
+      <radialGradient id="bg-spot" cx="50%" cy="78%" r="70%">
+        <stop offset="0%" stopColor="#1d2a22" />
+        <stop offset="60%" stopColor="#07090a" />
+        <stop offset="100%" stopColor="#000" />
+      </radialGradient>
+      <linearGradient id="suit" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stopColor="#0d0e12" />
+        <stop offset="30%" stopColor="#24262e" />
+        <stop offset="50%" stopColor="#2c2f38" />
+        <stop offset="70%" stopColor="#24262e" />
+        <stop offset="100%" stopColor="#0d0e12" />
+      </linearGradient>
+      <linearGradient id="shirt" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#ffffff" />
+        <stop offset="100%" stopColor="#d4d8de" />
+      </linearGradient>
+      <linearGradient id="tie" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stopColor="#5b0a1f" />
+        <stop offset="50%" stopColor={table.tie} />
+        <stop offset="100%" stopColor="#5b0a1f" />
+      </linearGradient>
+      <pattern id="tie-dots" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <rect width="7" height="7" fill="url(#tie)" />
+        <circle cx="3.5" cy="3.5" r="0.9" fill="#f4c2c2" fillOpacity={0.55} />
+      </pattern>
+      <radialGradient id="felt" cx="50%" cy="35%" r="85%">
+        <stop offset="0%" stopColor={table.felt} />
+        <stop offset="100%" stopColor={table.feltDark} />
+      </radialGradient>
+      <radialGradient id="skin" cx="45%" cy="35%" r="75%">
+        <stop offset="0%" stopColor={SKIN.light} />
+        <stop offset="65%" stopColor={SKIN.base} />
+        <stop offset="100%" stopColor={SKIN.shade} />
+      </radialGradient>
+      <radialGradient id="palm" cx="50%" cy="45%" r="70%">
+        <stop offset="0%" stopColor="#fadccb" />
+        <stop offset="100%" stopColor="#e3a98a" />
+      </radialGradient>
+      <filter id="soft" x="-50%" y="-50%" width="200%" height="200%">
+        <feGaussianBlur stdDeviation="4" />
+      </filter>
+      <filter id="noise" x="0" y="0" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch" />
+        <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.08 0" />
+      </filter>
+    </defs>
+  );
+}
+
+function StaticBackdrop() {
+  return <rect width={W} height={H} fill="url(#bg-spot)" />;
+}
+
+/** Thân trên của dealer (không có đầu — khung hình cắt ngang ngực như ảnh mẫu). */
+function DealerTorso() {
+  return (
+    <g>
+      <path d="M116 260 L124 60 Q140 -6 236 -14 L404 -14 Q500 -6 516 60 L524 260 Z" fill="url(#suit)" />
+      {/* Sơ mi + cà vạt trong cổ chữ V */}
+      <path d="M262 -14 L320 156 L378 -14 Z" fill="url(#shirt)" />
+      <path d="M308 -14 L332 -14 L339 118 L320 150 L301 118 Z" fill="url(#tie-dots)" stroke="#3f0715" strokeWidth={0.8} />
+      <path d="M320 -14 L320 140" stroke="#000" strokeOpacity={0.15} strokeWidth={1} />
+      {/* Ve áo */}
+      <path d="M236 -14 L262 -14 L320 156 L296 176 L250 70 Z" fill="#17181d" />
+      <path d="M404 -14 L378 -14 L320 156 L344 176 L390 70 Z" fill="#17181d" />
+      <path d="M262 -14 L320 156 M378 -14 L320 156" stroke="#4a4d57" strokeWidth={1.2} />
+      <path d="M250 70 L296 176 M390 70 L344 176" stroke="#000" strokeOpacity={0.5} strokeWidth={1.5} />
+      {/* Nút áo + nếp vải */}
+      <circle cx={322} cy={196} r={4} fill="#0b0b0d" stroke="#3b3e47" strokeWidth={1} />
+      <path d="M320 156 L322 260" stroke="#000" strokeOpacity={0.45} strokeWidth={1.2} />
+      <path d="M170 120 Q200 160 196 230 M470 120 Q440 160 444 230" stroke="#000" strokeOpacity={0.35} strokeWidth={3} fill="none" />
+      <rect x={116} y={-14} width={408} height={274} filter="url(#noise)" opacity={0.6} />
+    </g>
+  );
+}
+
+function ChipStack({ x, y, n, color, edge = '#f8fafc' }: { x: number; y: number; n: number; color: string; edge?: string; key?: React.Key }) {
+  const h = 4.2;
+  return (
+    <g>
+      <ellipse cx={x + 4} cy={y + 4} rx={24} ry={7} fill="#000" opacity={0.35} filter="url(#soft)" />
+      <ellipse cx={x} cy={y} rx={20} ry={6} fill={color} />
+      {Array.from({ length: n }).map((_, i) => (
+        <g key={i}>
+          <rect x={x - 20} y={y - (i + 1) * h} width={40} height={h} fill={color} />
+          <line x1={x - 20} x2={x + 20} y1={y - (i + 0.5) * h} y2={y - (i + 0.5) * h} stroke={edge} strokeWidth={2} strokeDasharray="4 5" strokeDashoffset={i * 3} opacity={0.85} />
+          <line x1={x - 20} x2={x + 20} y1={y - i * h} y2={y - i * h} stroke="#000" strokeOpacity={0.25} strokeWidth={0.5} />
+        </g>
+      ))}
+      <ellipse cx={x} cy={y - n * h} rx={20} ry={6} fill={color} stroke="#000" strokeOpacity={0.25} strokeWidth={0.5} />
+      <ellipse cx={x} cy={y - n * h} rx={13} ry={3.8} fill="none" stroke={edge} strokeOpacity={0.7} strokeWidth={1.2} strokeDasharray="3 3" />
+      <rect x={x - 20} y={y - n * h} width={8} height={n * h} fill="#fff" opacity={0.08} />
+    </g>
+  );
+}
+
+function Felt() {
+  const shape = `M-10 ${H} L-10 212 Q320 196 650 212 L650 ${H} Z`;
   return (
     <>
-      <defs>
-        <linearGradient id={id} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stopColor="#140d06" />
-          <stop offset="45%" stopColor="#3a2610" />
-          <stop offset="100%" stopColor="#1a0f08" />
-        </linearGradient>
-        <pattern id={`${id}-lattice`} width="18" height="18" patternUnits="userSpaceOnUse">
-          <path d="M9 0 L18 9 L9 18 L0 9 Z" fill="none" stroke="#d4a64a" strokeOpacity={0.35} strokeWidth={1} />
-          <circle cx={9} cy={9} r={1.4} fill="#f5d27a" fillOpacity={0.5} />
-        </pattern>
-      </defs>
-      <rect width={W} height={H} fill={`url(#${id})`} />
-      {/* Vách trang trí phía sau dealer */}
-      <rect x={160} y={0} width={320} height={230} fill={`url(#${id}-lattice)`} opacity={0.9} />
-      {/* Rèm hai bên */}
-      <path d="M120 0 Q100 110 130 230 L0 230 L0 0 Z" fill="#3b1410" opacity={0.85} />
-      <path d="M520 0 Q540 110 510 230 L640 230 L640 0 Z" fill="#3b1410" opacity={0.85} />
-      {/* Bàn khác phía sau (mờ) */}
-      <ellipse cx={92} cy={150} rx={62} ry={9} fill="#a77d2c" opacity={0.45} />
-      <rect x={40} y={150} width={104} height={44} fill="#3a2a10" opacity={0.45} />
-      {[60, 200, 440, 580].map((x, i) => (
-        <circle key={x} cx={x} cy={18} r={3} fill="#fde68a" opacity={0.6}>
-          <animate attributeName="opacity" values="0.3;0.9;0.3" dur={`${2 + i * 0.4}s`} repeatCount="indefinite" />
-        </circle>
+      <path d={shape} fill="url(#felt)" />
+      <path d={shape} filter="url(#noise)" opacity={0.8} />
+      <path d="M-10 212 Q320 196 650 212" fill="none" stroke="#000" strokeOpacity={0.55} strokeWidth={8} />
+      {/* Vạch in vàng & chữ trên nỉ */}
+      <path d="M20 334 Q320 268 620 334" fill="none" stroke="#f2c94c" strokeOpacity={0.75} strokeWidth={2.5} />
+      <path d="M60 352 Q320 292 580 352" fill="none" stroke="#f2c94c" strokeOpacity={0.45} strokeWidth={1.2} />
+      <text x={210} y={244} textAnchor="middle" fontFamily="Georgia, 'Times New Roman', serif" fontSize={20} letterSpacing={3} fill="#f2d36b" opacity={0.8}>
+        NHÀ CON
+      </text>
+      <text x={430} y={244} textAnchor="middle" fontFamily="Georgia, 'Times New Roman', serif" fontSize={20} letterSpacing={3} fill="#f2d36b" opacity={0.8}>
+        NHÀ CÁI
+      </text>
+      <text x={320} y={346} textAnchor="middle" fontSize={9} fontWeight={700} letterSpacing={2} fill="#f87171" opacity={0.6}>
+        BACCARAT · NHÀ CÁI TRẢ 0.95 · HÒA TRẢ 8
+      </text>
+      {(Object.keys(SLOTS) as SlotKey[]).map((k) => (
+        <rect key={k} x={SLOTS[k].x - CARD_W / 2 - 2} y={SLOTS[k].y - CARD_H / 2 - 2} width={CARD_W + 4} height={CARD_H + 4} rx={5} fill="none" stroke="#f2d36b" strokeOpacity={0.25} />
+      ))}
+      {/* Khay bỏ bài */}
+      <g transform={`rotate(-8 ${TRAY.x} ${TRAY.y})`}>
+        <rect x={TRAY.x - 32} y={TRAY.y - 18} width={64} height={36} rx={4} fill="#0b0b0d" fillOpacity={0.55} stroke="#9ca3af" strokeOpacity={0.5} />
+      </g>
+      {/* Chồng phỉnh hai bên (sau → trước) */}
+      {[
+        { x: 44, y: 262, n: 9, color: '#374151' },
+        { x: 96, y: 256, n: 13, color: '#15803d' },
+        { x: 30, y: 300, n: 8, color: '#111827' },
+        { x: 72, y: 304, n: 12, color: '#1d4ed8' },
+        { x: 544, y: 258, n: 14, color: '#b91c1c' },
+        { x: 592, y: 262, n: 10, color: '#9ca3af', edge: '#111827' },
+        { x: 566, y: 302, n: 12, color: '#b91c1c' },
+        { x: 612, y: 306, n: 8, color: '#6b7280' },
+      ].map((c, i) => (
+        <ChipStack key={i} {...c} />
       ))}
     </>
   );
 }
 
-function Felt({ table }: { table: TableConfig }) {
-  const id = `felt-${table.id}`;
-  const shape = `M-10 ${H} L-10 214 Q320 192 650 214 L650 ${H} Z`;
+type HandPose = 'flat' | 'pinch' | 'palm' | 'hold';
+
+/**
+ * Bàn tay có chuyển sắc, móng và nếp gấp. Gốc (0,0) là giữa mu bàn tay, ngón hướng về phía
+ * người xem (+y). Ngón cái luôn hướng vào giữa người dealer.
+ */
+function Hand({ side, pose }: { side: 'L' | 'R'; pose: HandPose }) {
+  const dir = side === 'L' ? 1 : -1;
+  const palmSide = pose === 'palm';
+  const fill = palmSide ? 'url(#palm)' : 'url(#skin)';
+  const finger = (x: number, len: number, w: number, angle: number, nail: boolean, key: number) => (
+    <g key={key} transform={`rotate(${angle} ${x} 10)`}>
+      <rect x={x - w / 2} y={10} width={w} height={len} rx={w / 2} fill={fill} stroke={SKIN.line} strokeOpacity={0.45} strokeWidth={0.7} />
+      <path d={`M${x - w * 0.35} ${10 + len * 0.45} Q${x} ${10 + len * 0.5} ${x + w * 0.35} ${10 + len * 0.45}`} stroke={SKIN.line} strokeOpacity={0.3} strokeWidth={0.6} fill="none" />
+      {nail && <rect x={x - w * 0.3} y={10 + len - w * 1.05} width={w * 0.6} height={w * 0.8} rx={w * 0.3} fill={SKIN.nail} opacity={0.9} />}
+    </g>
+  );
+  const xs = [-13, -4.5, 3.5, 11.5].map((v) => v * dir); // ngón út → ngón trỏ
+  const ws = [6.6, 7.6, 8, 7.6];
+  let lens = [19, 25, 26, 23];
+  let angles = xs.map((x) => x * 0.35);
+  let thumb = { angle: -38 * dir, len: 21 };
+  if (pose === 'pinch') {
+    lens = [11, 14, 15, 13];
+    thumb = { angle: -12 * dir, len: 19 };
+  } else if (pose === 'palm') {
+    lens = [21, 27, 28, 25];
+    angles = xs.map((x) => x * 1.1);
+    thumb = { angle: -70 * dir, len: 22 };
+  } else if (pose === 'hold') {
+    lens = [12, 14, 14, 12];
+    angles = xs.map(() => 70 * dir);
+    thumb = { angle: -90 * dir, len: 26 };
+  }
   return (
-    <>
-      <defs>
-        <radialGradient id={id} cx="50%" cy="20%" r="90%">
-          <stop offset="0%" stopColor={table.felt} />
-          <stop offset="100%" stopColor={table.feltDark} />
-        </radialGradient>
-        <pattern id={`${id}-rings`} width="44" height="44" patternUnits="userSpaceOnUse">
-          <circle cx={22} cy={22} r={22} fill="none" stroke="#fff" strokeOpacity={0.07} strokeWidth={1} />
-          <circle cx={0} cy={0} r={22} fill="none" stroke="#fff" strokeOpacity={0.07} strokeWidth={1} />
-          <circle cx={44} cy={44} r={22} fill="none" stroke="#fff" strokeOpacity={0.07} strokeWidth={1} />
-        </pattern>
-      </defs>
-      <path d={shape} fill={`url(#${id})`} />
-      <path d={shape} fill={`url(#${id}-rings)`} />
-      <path d="M-10 214 Q320 192 650 214" fill="none" stroke="#000" strokeOpacity={0.35} strokeWidth={6} />
-      <path d="M-10 211 Q320 189 650 211" fill="none" stroke="#f5d27a" strokeOpacity={0.5} strokeWidth={1.5} />
-      <text x={210} y={242} textAnchor="middle" fontFamily="Georgia, 'Times New Roman', serif" fontSize={22} letterSpacing={3} fill="#fff" opacity={0.55}>
-        NHÀ CON
-      </text>
-      <text x={430} y={242} textAnchor="middle" fontFamily="Georgia, 'Times New Roman', serif" fontSize={22} letterSpacing={3} fill="#fff" opacity={0.55}>
-        NHÀ CÁI
-      </text>
-      {/* Khay bài bỏ (trong suốt) */}
-      <g transform={`rotate(-10 ${TRAY.x} ${TRAY.y})`}>
-        <rect x={TRAY.x - 34} y={TRAY.y - 26} width={68} height={44} rx={4} fill="#e2e8f0" fillOpacity={0.18} stroke="#fff" strokeOpacity={0.5} />
-        <rect x={TRAY.x - 30} y={TRAY.y - 10} width={60} height={26} rx={3} fill="#fff" fillOpacity={0.12} />
+    <g transform="scale(1.25)">
+      {/* thân ngón cái */}
+      <g transform={`rotate(${thumb.angle} ${15 * dir} -2)`}>
+        <rect x={15 * dir - 4.8} y={-2} width={9.6} height={thumb.len} rx={4.8} fill={fill} stroke={SKIN.line} strokeOpacity={0.45} strokeWidth={0.7} />
+        {!palmSide && <rect x={15 * dir - 3} y={thumb.len - 9} width={6} height={6.5} rx={3} fill={SKIN.nail} opacity={0.9} />}
       </g>
-      {/* Hộp shoe (trong suốt) chứa bài mặt sau đỏ */}
-      <g transform={`rotate(8 ${SHOE.x} ${SHOE.y})`}>
-        <rect x={SHOE.x - 30} y={SHOE.y - 34} width={74} height={50} rx={4} fill="#e2e8f0" fillOpacity={0.15} stroke="#fff" strokeOpacity={0.55} />
-        <rect x={SHOE.x - 18} y={SHOE.y - 22} width={56} height={32} rx={2} fill="#b91c1c" />
-        <rect x={SHOE.x - 18} y={SHOE.y - 22} width={56} height={32} rx={2} fill="none" stroke="#fff" strokeOpacity={0.7} strokeDasharray="1 1.5" />
-        <rect x={SHOE.x - 36} y={SHOE.y + 6} width={14} height={14} rx={2} fill="#111" stroke="#ef4444" strokeOpacity={0.6} />
-      </g>
-    </>
+      {xs.map((x, i) => finger(x, lens[i], ws[i], angles[i], !palmSide, i))}
+      <path d="M-17 -18 C-19 -2 -17 10 -14 15 L14 15 C17 10 19 -2 17 -18 Q0 -23 -17 -18 Z" fill={fill} stroke={SKIN.line} strokeOpacity={0.45} strokeWidth={0.8} />
+      {palmSide ? (
+        <path d="M-12 -4 Q0 4 13 -8 M-11 5 Q2 10 13 3 M-4 -14 Q-2 0 -6 12" stroke={SKIN.line} strokeOpacity={0.35} strokeWidth={0.8} fill="none" />
+      ) : (
+        <>
+          {xs.map((x, i) => (
+            <ellipse key={i} cx={x} cy={11} rx={3} ry={1.4} fill={SKIN.light} opacity={0.6} />
+          ))}
+          <path d="M-10 -10 L-4 8 M-2 -12 L0 8 M6 -11 L5 8" stroke={SKIN.shade} strokeOpacity={0.35} strokeWidth={0.8} />
+        </>
+      )}
+    </g>
   );
 }
 
-function TableScene({ table, scene, gaze, talking }: { table: TableConfig; scene: Scene; gaze: Pt; talking: boolean }) {
+/** Cỗ bài (mặt sau đỏ) nhìn hơi nghiêng, có độ dày. */
+function Deck() {
+  const w = CARD_W * 0.82;
+  const h = CARD_H * 0.82;
+  return (
+    <g>
+      <ellipse cx={4} cy={h / 2 + 6} rx={w * 0.6} ry={6} fill="#000" opacity={0.35} filter="url(#soft)" />
+      {[5, 4, 3, 2, 1].map((i) => (
+        <rect key={i} x={-w / 2 + i * 0.7} y={-h / 2 + i * 1.1} width={w} height={h} rx={4} fill="#e5e7eb" stroke="#9ca3af" strokeWidth={0.4} />
+      ))}
+      <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={4} fill="#b91c1c" stroke="#fff" strokeWidth={2.4} />
+      <rect x={-w / 2 + 5} y={-h / 2 + 5} width={w - 10} height={h - 10} rx={2} fill="none" stroke="#fff" strokeOpacity={0.5} strokeDasharray="2 2" />
+    </g>
+  );
+}
+
+/** Vị trí tâm cỗ bài so với bàn tay phải đang cầm. */
+const DECK_OFFSET: Pt = { x: -24, y: 6 };
+
+function TableScene({ table, scene }: { table: TableConfig; scene: Scene }) {
   const t = { duration: scene.dur, ease: 'easeInOut' as const };
   const sL = { x: SHOULDER_L.x + scene.lean, y: SHOULDER_L.y };
   const sR = { x: SHOULDER_R.x + scene.lean, y: SHOULDER_R.y };
   const arms = [armGeometry(sL, scene.handL, 'L'), armGeometry(sR, scene.handR, 'R')];
+  const shadow = <ellipse cx={8} cy={30} rx={26} ry={11} fill="#000" opacity={0.3} filter="url(#soft)" />;
 
   return (
     <>
       <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 h-full w-full">
-        <StaticBackdrop table={table} />
+        <SceneDefs table={table} />
+        <StaticBackdrop />
         <motion.g initial={false} animate={{ x: scene.lean }} transition={t}>
-          <DealerFigure table={table} gaze={gaze} talking={talking} />
+          <DealerTorso />
         </motion.g>
-        <Felt table={table} />
+        <Felt />
+        {scene.deckDown && (
+          <g transform={`translate(${DECK_HOLD.x + DECK_OFFSET.x} ${DECK_HOLD.y + DECK_OFFSET.y})`}>
+            <Deck />
+          </g>
+        )}
+        {/* Tay áo vest, cổ tay sơ mi trắng, cổ tay */}
         {arms.map((a, i) => (
           <g key={i}>
-            <motion.path initial={false} animate={{ d: a.arm }} transition={t} fill="none" stroke={table.outfitStyle === 'vest' ? table.outfit : table.skin} strokeWidth={17} strokeLinecap="round" strokeLinejoin="round" />
-            <motion.path initial={false} animate={{ d: a.arm }} transition={t} fill="none" stroke="#000" strokeOpacity={0.1} strokeWidth={5} strokeLinecap="round" strokeLinejoin="round" />
-            {table.outfitStyle === 'dress' ? (
-              <motion.path initial={false} animate={{ d: a.shortSleeve }} transition={t} fill="none" stroke={table.outfit} strokeWidth={21} strokeLinecap="round" />
-            ) : (
-              <motion.path initial={false} animate={{ d: a.cuff }} transition={t} fill="none" stroke="#f8fafc" strokeWidth={18} />
-            )}
+            <motion.path initial={false} animate={{ d: a.sleeve }} transition={t} fill="none" stroke="#0e0f13" strokeWidth={46} strokeLinecap="round" strokeLinejoin="round" />
+            <motion.path initial={false} animate={{ d: a.sleeve }} transition={t} fill="none" stroke="#2a2d35" strokeWidth={38} strokeLinecap="round" strokeLinejoin="round" />
+            <motion.path initial={false} animate={{ d: a.sleeve }} transition={t} fill="none" stroke="#3d414b" strokeOpacity={0.3} strokeWidth={10} strokeLinecap="round" strokeLinejoin="round" />
+            <motion.path initial={false} animate={{ d: a.wrist }} transition={t} fill="none" stroke={SKIN.base} strokeWidth={24} strokeLinecap="round" />
+            <motion.path initial={false} animate={{ d: a.cuff }} transition={t} fill="none" stroke="#e5e7eb" strokeWidth={34} />
+            <motion.path initial={false} animate={{ d: a.cuff }} transition={t} fill="none" stroke="#ffffff" strokeWidth={26} />
           </g>
         ))}
       </svg>
@@ -1009,57 +1156,47 @@ function TableScene({ table, scene, gaze, talking }: { table: TableConfig; scene
       </div>
 
       <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 h-full w-full pointer-events-none">
+        <SceneDefs table={table} />
         <motion.g initial={false} animate={{ x: scene.handL.x, y: scene.handL.y }} transition={t}>
-          <HandShape p={{ x: 0, y: 0 }} side="L" skin={table.skin} open={scene.open} />
+          {shadow}
+          <Hand side="L" pose={scene.poseL} />
         </motion.g>
         <motion.g initial={false} animate={{ x: scene.handR.x, y: scene.handR.y }} transition={t}>
-          <HandShape p={{ x: 0, y: 0 }} side="R" skin={table.skin} open={scene.open} />
+          {shadow}
+          {!scene.deckDown && scene.poseR === 'hold' ? (
+            <>
+              <g transform="scale(1.25)">
+                <ellipse cx={4} cy={0} rx={17} ry={20} fill="url(#skin)" stroke={SKIN.line} strokeOpacity={0.45} strokeWidth={0.8} />
+              </g>
+              <g transform={`translate(${DECK_OFFSET.x} ${DECK_OFFSET.y})`}>
+                <Deck />
+              </g>
+              <Hand side="R" pose="hold" />
+            </>
+          ) : (
+            <Hand side="R" pose={scene.poseR} />
+          )}
         </motion.g>
       </svg>
     </>
   );
 }
 
-/** Bàn tay nhìn từ trên xuống: ngón hướng về phía người chơi; `open` = xòe phẳng. */
-function HandShape({ p, side, skin, open }: { p: Pt; side: 'L' | 'R'; skin: string; open: boolean }) {
-  const dir = side === 'L' ? 1 : -1;
-  const spread = open ? 1.5 : 1;
-  const len = open ? 12 : 8;
-  return (
-    <g transform={`translate(${p.x} ${p.y})`}>
-      {[-6, -2, 2, 6].map((fx, i) => (
-        <rect
-          key={i}
-          x={fx * spread - 1.9}
-          y={2}
-          width={3.8}
-          height={len - Math.abs(i - 1.5) * 1.2}
-          rx={1.9}
-          fill={skin}
-          stroke="#00000026"
-          strokeWidth={0.5}
-          transform={`rotate(${fx * (open ? 2.5 : 1)} ${fx * spread} 2)`}
-        />
-      ))}
-      <ellipse cx={0} cy={0} rx={10.5} ry={8} fill={skin} stroke="#00000026" strokeWidth={0.6} />
-      <ellipse cx={9.5 * dir} cy={3} rx={2.4} ry={open ? 6 : 4.5} fill={skin} stroke="#00000026" strokeWidth={0.5} transform={`rotate(${-35 * dir} ${9.5 * dir} 3)`} />
-      <path d="M-6 -1 Q0 -3 6 -1" stroke="#00000018" strokeWidth={0.8} fill="none" />
-    </g>
-  );
-}
-
 function SceneCard({ c, scene }: { c: TableCard; scene: Scene; key?: React.Key }) {
   let pos: Pt;
   let rot = 0;
-  if (c.holder === 'L' || c.holder === 'R') {
-    const h = c.holder === 'L' ? scene.handL : scene.handR;
-    pos = { x: h.x + c.stack * 2, y: h.y + 14 - c.stack * 1.5 };
-    rot = c.holder === 'L' ? -4 : 4;
+  if (c.holder === 'L') {
+    pos = { x: scene.handL.x + c.stack * 2, y: scene.handL.y + 32 - c.stack * 1.5 };
+    rot = -3;
+  } else if (c.holder === 'R') {
+    // Lá trên cùng cỗ bài (nằm dưới cỗ bài khi tay phải cầm) hoặc chồng bài tay phải gom.
+    pos = scene.poseR === 'hold' ? { x: scene.handR.x + DECK_OFFSET.x, y: scene.handR.y + DECK_OFFSET.y } : { x: scene.handR.x + c.stack * 2, y: scene.handR.y + 32 - c.stack * 1.5 };
+    rot = 3;
   } else if (c.holder === 'slot') {
     pos = SLOTS[c.slot];
   } else {
     pos = TRAY;
-    rot = -10;
+    rot = -8;
   }
   const red = c.card.suit === '♥' || c.card.suit === '♦';
   const index = (
@@ -1070,7 +1207,7 @@ function SceneCard({ c, scene }: { c: TableCard; scene: Scene; key?: React.Key }
   );
   return (
     <motion.div
-      initial={{ left: pctX(SHOE_MOUTH.x), top: pctY(SHOE_MOUTH.y), rotate: 8, opacity: 0 }}
+      initial={{ left: pctX(pos.x), top: pctY(pos.y), rotate: rot, opacity: 0 }}
       animate={{ left: pctX(pos.x), top: pctY(pos.y), rotate: rot, opacity: c.gone ? 0 : 1, scale: c.holder === 'tray' ? 0.85 : 1 }}
       transition={{ duration: scene.dur, ease: 'easeInOut' }}
       className="absolute"
@@ -1079,14 +1216,14 @@ function SceneCard({ c, scene }: { c: TableCard; scene: Scene; key?: React.Key }
       {/* Lật theo trục ngang (mép dưới lật lên) như dealer lật bài trên nỉ */}
       <motion.div initial={false} animate={{ rotateX: c.faceUp ? 180 : 0 }} transition={{ duration: 0.42, ease: 'easeInOut' }} className="relative h-full w-full" style={{ transformStyle: 'preserve-3d' }}>
         <div
-          className="absolute inset-0 rounded-[5px] border-[3px] border-white shadow-[0_2px_4px_rgba(0,0,0,0.45)]"
+          className="absolute inset-0 rounded-[5px] border-[3px] border-white shadow-[0_3px_6px_rgba(0,0,0,0.55)]"
           style={{
             backfaceVisibility: 'hidden',
             backgroundImage: 'repeating-linear-gradient(45deg, rgba(255,255,255,0.18) 0 2px, transparent 2px 6px), linear-gradient(135deg, #c81e1e, #5b0b0b)',
           }}
         />
         <div
-          className={`absolute inset-0 overflow-hidden rounded-[5px] bg-white shadow-[0_2px_4px_rgba(0,0,0,0.45)] ${red ? 'text-red-600' : 'text-slate-900'}`}
+          className={`absolute inset-0 overflow-hidden rounded-[5px] bg-white shadow-[0_3px_6px_rgba(0,0,0,0.55)] ${red ? 'text-red-600' : 'text-slate-900'}`}
           style={{ backfaceVisibility: 'hidden', transform: 'rotateX(180deg)' }}
         >
           <div className="absolute left-[8%] top-[4%] flex flex-col items-center leading-none font-black text-[clamp(9px,3.4vw,26px)]">{index}</div>
@@ -1094,91 +1231,5 @@ function SceneCard({ c, scene }: { c: TableCard; scene: Scene; key?: React.Key }
         </div>
       </motion.div>
     </motion.div>
-  );
-}
-
-function DealerFigure({ table, gaze, talking }: { table: TableConfig; gaze: Pt; talking: boolean }) {
-  const cx = 320;
-  return (
-    <g>
-      {table.hairStyle === 'long' && <path d={`M${cx - 30} 92 Q${cx - 36} 160 ${cx - 46} 190 L${cx + 46} 190 Q${cx + 36} 160 ${cx + 30} 92 Z`} fill={table.hair} />}
-      {/* Cổ */}
-      <path d={`M${cx - 10} 116 L${cx - 11} 146 L${cx + 11} 146 L${cx + 10} 116 Z`} fill={table.skin} />
-      <path d={`M${cx - 10} 132 Q${cx} 138 ${cx + 10} 132`} stroke="#00000020" fill="none" />
-      {/* Thân */}
-      {table.outfitStyle === 'dress' ? (
-        <>
-          <path
-            d={`M${cx - 76} 230 Q${cx - 74} 166 ${cx - 50} 152 Q${cx - 30} 144 ${cx - 16} 144 Q${cx} 158 ${cx + 16} 144 Q${cx + 30} 144 ${cx + 50} 152 Q${cx + 74} 166 ${cx + 76} 230 Z`}
-            fill={table.outfit}
-          />
-          <path d={`M${cx - 16} 144 Q${cx} 158 ${cx + 16} 144`} fill="none" stroke="#000" strokeOpacity={0.25} strokeWidth={1.2} />
-          <path d={`M${cx - 30} 176 Q${cx} 190 ${cx + 30} 176 M${cx - 34} 196 Q${cx} 210 ${cx + 34} 196`} fill="none" stroke="#000" strokeOpacity={0.15} strokeWidth={1.5} />
-        </>
-      ) : (
-        <>
-          <path d={`M${cx - 78} 230 Q${cx - 76} 166 ${cx - 50} 152 L${cx + 50} 152 Q${cx + 76} 166 ${cx + 78} 230 Z`} fill={table.outfit} />
-          <path d={`M${cx - 14} 144 L${cx} 190 L${cx + 14} 144 Z`} fill="#f8fafc" />
-          <path d={`M${cx - 5} 148 L${cx} 152 L${cx + 5} 148 L${cx + 5} 156 L${cx} 152 L${cx - 5} 156 Z`} fill="#111" />
-          <path d={`M${cx - 40} 152 L${cx} 214 M${cx + 40} 152 L${cx} 214`} stroke="#000" strokeOpacity={0.35} strokeWidth={1.5} fill="none" />
-        </>
-      )}
-      <rect x={cx + 26} y={174} width={24} height={8} rx={2} fill="#d4af37" />
-      <text x={cx + 38} y={180.5} textAnchor="middle" fontSize={5.5} fontWeight={800} fill="#111">
-        {table.dealer.toUpperCase()}
-      </text>
-      <g style={{ transform: `rotate(${gaze.x * 6}deg)`, transformOrigin: `${cx}px 120px`, transformBox: 'view-box', transition: 'transform 0.35s ease-in-out' }}>
-        <DealerHead table={table} gaze={gaze} talking={talking} />
-      </g>
-    </g>
-  );
-}
-
-function DealerHead({ table, gaze, talking }: { table: TableConfig; gaze: Pt; talking: boolean }) {
-  const cx = 320;
-  const cy = 92;
-  const px = gaze.x * 2.2;
-  const py = gaze.y * 1.4;
-  const brow = table.hairStyle === 'long' ? '#5b3a1e' : table.hair;
-  return (
-    <g>
-      {table.hairStyle === 'bun' && <circle cx={cx} cy={cy - 34} r={12} fill={table.hair} />}
-      <ellipse cx={cx} cy={cy} rx={23} ry={29} fill={table.skin} />
-      <ellipse cx={cx - 23} cy={cy + 2} rx={3.5} ry={6} fill={table.skin} />
-      <ellipse cx={cx + 23} cy={cy + 2} rx={3.5} ry={6} fill={table.skin} />
-      {table.hairStyle === 'short' ? (
-        <path
-          d={`M${cx - 24} ${cy - 4} Q${cx - 25} ${cy - 34} ${cx} ${cy - 34} Q${cx + 26} ${cy - 34} ${cx + 24} ${cy - 4} Q${cx + 20} ${cy - 20} ${cx + 8} ${cy - 21} Q${cx - 6} ${cy - 17} ${cx - 18} ${cy - 20} Q${cx - 23} ${cy - 14} ${cx - 24} ${cy - 4} Z`}
-          fill={table.hair}
-        />
-      ) : (
-        <path
-          d={`M${cx - 26} ${cy + 18} Q${cx - 30} ${cy - 36} ${cx} ${cy - 34} Q${cx + 30} ${cy - 36} ${cx + 26} ${cy + 18} Q${cx + 22} ${cy - 14} ${cx + 6} ${cy - 22} Q${cx - 2} ${cy - 10} ${cx - 20} ${cy - 12} Q${cx - 24} ${cy} ${cx - 26} ${cy + 18} Z`}
-          fill={table.hair}
-        />
-      )}
-      <path d={`M${cx - 15} ${cy - 9} Q${cx - 9} ${cy - 12} ${cx - 4} ${cy - 9} M${cx + 4} ${cy - 9} Q${cx + 9} ${cy - 12} ${cx + 15} ${cy - 9}`} stroke={brow} strokeWidth={1.6} fill="none" strokeLinecap="round" />
-      {/* Mắt: nhìn theo lá bài; chớp mắt định kỳ */}
-      <ellipse cx={cx - 9} cy={cy - 2} rx={4} ry={2.6} fill="#fff" />
-      <ellipse cx={cx + 9} cy={cy - 2} rx={4} ry={2.6} fill="#fff" />
-      <circle cx={cx - 9 + px} cy={cy - 2 + py} r={1.9} fill="#2a1a0e" />
-      <circle cx={cx + 9 + px} cy={cy - 2 + py} r={1.9} fill="#2a1a0e" />
-      <path d={`M${cx - 13.5} ${cy - 3.5} Q${cx - 9} ${cy - 6} ${cx - 4.5} ${cy - 3.5} M${cx + 4.5} ${cy - 3.5} Q${cx + 9} ${cy - 6} ${cx + 13.5} ${cy - 3.5}`} stroke="#1a1008" strokeWidth={1.2} fill="none" />
-      <rect x={cx - 15} y={cy - 6} width={30} height={0} fill={table.skin}>
-        <animate attributeName="height" values="0;0;6;0" keyTimes="0;0.93;0.965;1" dur="4.2s" repeatCount="indefinite" />
-      </rect>
-      <path d={`M${cx} ${cy + 1} L${cx - 2.5} ${cy + 10} L${cx + 1.5} ${cy + 10.5}`} stroke="#00000035" strokeWidth={1} fill="none" />
-      <ellipse cx={cx - 13} cy={cy + 9} rx={4} ry={2} fill="#f87171" opacity={0.22} />
-      <ellipse cx={cx + 13} cy={cy + 9} rx={4} ry={2} fill="#f87171" opacity={0.22} />
-      <motion.ellipse
-        cx={cx}
-        cy={cy + 17}
-        rx={5}
-        fill="#b4233c"
-        initial={false}
-        animate={talking ? { ry: [1, 3, 1.2, 2.8, 1] } : { ry: 1.2 }}
-        transition={talking ? { duration: 1.1, ease: 'easeInOut' } : { duration: 0.2 }}
-      />
-    </g>
   );
 }

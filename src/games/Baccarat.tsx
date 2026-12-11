@@ -1,5 +1,5 @@
 /**
- * Baccarat — nhiều bàn chơi, mỗi bàn có một người chia bài (dealer) hoạt hình,
+ * Baccarat — một bàn chơi duy nhất với người chia bài (dealer) hoạt hình,
  * bố cục kiểu "live baccarat": khung hình bàn nỉ nằm ngang phía trên, bên dưới là
  * bảng cược hình vòm (Nhà Con / Hòa / Nhà Cái) kèm bài mini + điểm, bảng kết quả hai bên
  * và thanh số dư.
@@ -15,7 +15,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowLeft, Plus, ChevronRight, Trash2, Play, WifiOff } from 'lucide-react';
+import { ArrowLeft, Trash2, Play, WifiOff } from 'lucide-react';
 import { gameApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useWallet } from '../context/WalletContext';
@@ -45,12 +45,8 @@ interface TableConfig {
   speed: number;
 }
 
-const TABLES: TableConfig[] = [
-  { id: 'bac01', name: 'Baccarat 01', dealer: 'Linh', skin: '#f1c9a5', hair: '#a8773f', hairStyle: 'long', outfit: '#c81e1e', outfitStyle: 'dress', felt: '#c9a24a', feltDark: '#8a6420', min: 10, max: 5000, speed: 1 },
-  { id: 'bac02', name: 'Baccarat VIP 02', dealer: 'Mai', skin: '#eab792', hair: '#2a1a10', hairStyle: 'bun', outfit: '#111827', outfitStyle: 'dress', felt: '#c9a24a', feltDark: '#7c5a1a', min: 50, max: 20000, speed: 0.9 },
-  { id: 'bac03', name: 'Baccarat Rồng Vàng 03', dealer: 'Hùng', skin: '#d6a07a', hair: '#0b0b0b', hairStyle: 'short', outfit: '#1f2937', outfitStyle: 'vest', felt: '#2f7a4f', feltDark: '#123d26', min: 100, max: 50000, speed: 1.05 },
-  { id: 'bac04', name: 'Baccarat Kim Cương 04', dealer: 'Vy', skin: '#f6d2b5', hair: '#4a2c17', hairStyle: 'long', outfit: '#6d28d9', outfitStyle: 'dress', felt: '#1f5f86', feltDark: '#0b2c42', min: 500, max: 100000, speed: 0.85 },
-];
+/** Trò chơi chỉ có một bàn duy nhất. */
+const TABLE: TableConfig = { id: 'bac01', name: 'Baccarat', dealer: 'Linh', skin: '#f1c9a5', hair: '#a8773f', hairStyle: 'long', outfit: '#c81e1e', outfitStyle: 'dress', felt: '#c9a24a', feltDark: '#8a6420', min: 10, max: 5000, speed: 1 };
 
 // ---------------------------------------------------------------------------
 // Bài & luật
@@ -228,112 +224,44 @@ const CHIPS = [10, 50, 100, 500, 1000, 5000];
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 
-const HISTORY_KEY = 'baccarat_table_history_v1';
+const HISTORY_KEY = 'baccarat_history_v2';
 
-function loadHistory(): Record<string, Side[]> {
+function loadHistory(): Side[] {
   try {
-    return JSON.parse(sessionStorage.getItem(HISTORY_KEY) || '{}');
+    const v = JSON.parse(sessionStorage.getItem(HISTORY_KEY) || '[]');
+    return Array.isArray(v) ? v : [];
   } catch {
-    return {};
+    return [];
   }
 }
 
 // ---------------------------------------------------------------------------
-// Component gốc: sảnh chọn bàn ↔ bàn chơi
+// Component gốc: vào thẳng bàn chơi duy nhất
 // ---------------------------------------------------------------------------
 
 export function Baccarat({ onBack }: { onBack: () => void }) {
-  const [tableId, setTableId] = useState<string | null>(null);
-  const [history, setHistory] = useState<Record<string, Side[]>>(loadHistory);
+  const [history, setHistory] = useState<Side[]>(loadHistory);
 
-  const pushHistory = useCallback((id: string, r: Side) => {
+  const pushHistory = useCallback((r: Side) => {
     setHistory((prev) => {
-      const next = { ...prev, [id]: [...(prev[id] || []), r].slice(-120) };
+      const next = [...prev, r].slice(-120);
       sessionStorage.setItem(HISTORY_KEY, JSON.stringify(next));
       return next;
     });
   }, []);
 
-  const table = TABLES.find((t) => t.id === tableId);
-  if (table) {
-    return (
-      <BaccaratTable
-        key={table.id}
-        table={table}
-        history={history[table.id] || []}
-        onResult={(r) => pushHistory(table.id, r)}
-        onLobby={() => setTableId(null)}
-        onSwitch={setTableId}
-      />
-    );
-  }
-  return <Lobby onBack={onBack} onSelect={setTableId} history={history} />;
-}
-
-function Lobby({ onBack, onSelect, history }: { onBack: () => void; onSelect: (id: string) => void; history: Record<string, Side[]> }) {
-  return (
-    <div className="relative flex min-h-screen w-full flex-col bg-[#0a0806] text-slate-100 max-w-md lg:max-w-5xl mx-auto font-sans">
-      <div className="sticky top-0 z-20 flex items-center gap-3 p-4 bg-gradient-to-b from-black to-black/80 backdrop-blur border-b border-yellow-600/30">
-        <button onClick={onBack} className="flex size-10 items-center justify-center rounded-full bg-black/60 text-yellow-500 border border-yellow-500/30">
-          <ArrowLeft size={22} />
-        </button>
-        <div>
-          <h1 className="text-yellow-400 font-black tracking-[0.2em] uppercase text-sm">Baccarat</h1>
-          <p className="text-[10px] text-white/50 uppercase tracking-widest">Chọn bàn chơi</p>
-        </div>
-      </div>
-      <div className="p-4 grid gap-4 lg:grid-cols-2">
-        {TABLES.map((t) => {
-          const h = history[t.id] || [];
-          return (
-            <button key={t.id} onClick={() => onSelect(t.id)} className="text-left rounded-2xl overflow-hidden border border-yellow-600/30 hover:border-yellow-400/80 transition-colors bg-[#15110b] shadow-[0_6px_24px_rgba(0,0,0,0.6)]">
-              <div className="relative aspect-video">
-                <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 h-full w-full">
-                  <StaticBackdrop table={t} />
-                  <DealerFigure table={t} gaze={{ x: 0, y: 0.4 }} talking={false} />
-                  <Felt table={t} />
-                  <ArmStatic a={armGeometry(SHOULDER_L, REST_L, 'L')} table={t} />
-                  <ArmStatic a={armGeometry(SHOULDER_R, REST_R, 'R')} table={t} />
-                  <HandShape p={REST_L} side="L" skin={t.skin} open={false} />
-                  <HandShape p={REST_R} side="R" skin={t.skin} open={false} />
-                </svg>
-                <div className="absolute left-2 top-2 flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-bold">
-                  <span className="size-1.5 rounded-full bg-red-500 animate-pulse" /> MỞ BÀN
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-3 px-4 pt-3">
-                <div className="min-w-0">
-                  <div className="text-white font-black truncate">{t.name}</div>
-                  <div className="text-[11px] text-yellow-300/90 font-semibold">Dealer {t.dealer}</div>
-                </div>
-                <div className="text-right text-[11px] text-white/70 shrink-0">
-                  {money(t.min)} – {money(t.max)}
-                  <div className="text-white/40">{h.length} ván</div>
-                </div>
-              </div>
-              <div className="flex gap-1 px-4 py-3 overflow-hidden">
-                {h.slice(-20).map((r, i) => (
-                  <BeadDot key={i} r={r} small />
-                ))}
-                {h.length === 0 && <span className="text-[10px] text-white/40 uppercase tracking-widest">Chưa có ván nào</span>}
-              </div>
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
+  return <BaccaratTable table={TABLE} history={history} onResult={pushHistory} onExit={onBack} />;
 }
 
 // ---------------------------------------------------------------------------
 // Bảng kết quả: bead road + big road
 // ---------------------------------------------------------------------------
 
-function BeadDot({ r, small = false }: { r: Side; small?: boolean; key?: React.Key }) {
+function BeadDot({ r }: { r: Side }) {
   const cls = r === 'PLAYER' ? 'bg-blue-600' : r === 'BANKER' ? 'bg-red-600' : 'bg-green-600';
   const label = r === 'PLAYER' ? 'C' : r === 'BANKER' ? 'N' : 'H';
   return (
-    <span className={`${cls} ${small ? 'size-4' : 'h-full'} aspect-square shrink-0 rounded-full flex items-center justify-center text-[8px] font-black text-white`}>
+    <span className={`${cls} h-full aspect-square shrink-0 rounded-full flex items-center justify-center text-[8px] font-black text-white`}>
       {label}
     </span>
   );
@@ -449,15 +377,12 @@ function BaccaratTable({
   table,
   history,
   onResult,
-  onLobby,
-  onSwitch,
+  onExit,
 }: {
   table: TableConfig;
   history: Side[];
   onResult: (r: Side) => void;
-  onLobby: () => void;
-  onSwitch: (id: string) => void;
-  key?: React.Key;
+  onExit: () => void;
 }) {
   const { token } = useAuth();
   const { balance: walletBalance, isOnline, setBalanceFromGame, syncBalance } = useWallet();
@@ -476,7 +401,6 @@ function BaccaratTable({
   const [zoom, setZoom] = useState(false);
   const [payout, setPayout] = useState<number | null>(null);
   const [lastWin, setLastWin] = useState(0);
-  const [showTables, setShowTables] = useState(false);
   const [error, setError] = useState('');
 
   const alive = useRef(true);
@@ -754,7 +678,7 @@ function BaccaratTable({
 
         {/* Thanh trên */}
         <div className="absolute inset-x-0 top-0 flex items-center justify-between p-2 bg-gradient-to-b from-black/70 to-transparent">
-          <button onClick={() => confirmLeave() && onLobby()} className="flex size-8 items-center justify-center rounded-full bg-black/50 text-white border border-white/20" aria-label="Về sảnh">
+          <button onClick={() => confirmLeave() && onExit()} className="flex size-8 items-center justify-center rounded-full bg-black/50 text-white border border-white/20" aria-label="Rời bàn">
             <ArrowLeft size={18} />
           </button>
           <div className="flex items-center gap-1.5 rounded-full bg-black/50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider">
@@ -886,39 +810,10 @@ function BaccaratTable({
             <div className="text-sm font-bold text-yellow-400 tabular-nums">{money(lastWin)}</div>
           </div>
         </div>
-        <div className="flex gap-2">
-          <button onClick={() => setShowTables(true)} className="flex items-center gap-1 rounded-full border border-white/20 bg-white/5 px-3 py-1.5 text-xs font-bold">
-            <Plus size={14} /> Bàn
-          </button>
-          <button onClick={() => confirmLeave() && onLobby()} className="flex items-center gap-1 rounded-full border border-white/20 bg-white/5 px-3 py-1.5 text-xs font-bold">
-            <ChevronRight size={14} className="text-teal-400" /> Sảnh
-          </button>
-        </div>
+        <button onClick={() => confirmLeave() && onExit()} className="flex items-center gap-1 rounded-full border border-white/20 bg-white/5 px-3 py-1.5 text-xs font-bold">
+          <ArrowLeft size={14} className="text-yellow-400" /> Casino
+        </button>
       </div>
-
-      {/* Đổi bàn */}
-      <AnimatePresence>
-        {showTables && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex items-end justify-center bg-black/60" onClick={() => setShowTables(false)}>
-            <motion.div initial={{ y: 200 }} animate={{ y: 0 }} exit={{ y: 200 }} className="w-full max-w-md rounded-t-2xl bg-[#17130e] p-4 border-t border-yellow-600/40" onClick={(e) => e.stopPropagation()}>
-              <div className="mb-3 text-xs font-black uppercase tracking-widest text-yellow-400">Chuyển bàn</div>
-              {TABLES.map((t) => (
-                <button
-                  key={t.id}
-                  disabled={t.id === table.id}
-                  onClick={() => confirmLeave() && onSwitch(t.id)}
-                  className="mb-2 flex w-full items-center justify-between rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-left text-sm disabled:opacity-50"
-                >
-                  <span>
-                    <span className="font-bold">{t.name}</span> <span className="text-white/50">· {t.dealer}</span>
-                  </span>
-                  <span className="text-xs text-white/60">{t.id === table.id ? 'Đang ngồi' : `${money(t.min)}–${money(t.max)}`}</span>
-                </button>
-              ))}
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }
@@ -1122,19 +1017,6 @@ function TableScene({ table, scene, gaze, talking }: { table: TableConfig; scene
         </motion.g>
       </svg>
     </>
-  );
-}
-
-function ArmStatic({ a, table }: { a: ReturnType<typeof armGeometry>; table: TableConfig }) {
-  return (
-    <g>
-      <path d={a.arm} fill="none" stroke={table.outfitStyle === 'vest' ? table.outfit : table.skin} strokeWidth={17} strokeLinecap="round" strokeLinejoin="round" />
-      {table.outfitStyle === 'dress' ? (
-        <path d={a.shortSleeve} fill="none" stroke={table.outfit} strokeWidth={21} strokeLinecap="round" />
-      ) : (
-        <path d={a.cuff} fill="none" stroke="#f8fafc" strokeWidth={18} />
-      )}
-    </g>
   );
 }
 

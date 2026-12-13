@@ -49,6 +49,7 @@ import { SicBoApi } from './games/SicBoApi';
 import { TexasHoldem } from './games/TexasHoldem';
 import { RussianPoker } from './games/RussianPoker';
 import { BaiCao } from './games/BaiCao';
+import { Baccarat } from './games/Baccarat';
 import { TigerBaccarat } from './games/TigerBaccarat';
 import { BaccaratLongHo } from './games/BaccaratLongHo';
 import { SlotMachine } from './games/SlotMachine';
@@ -112,6 +113,7 @@ const CASINO_GAME_SCREEN_IDS = new Set([
   'texas',
   'russian',
   'baicao',
+  'baccarat',
   'tigerbaccarat',
   'baccaratlongho',
   'slots',
@@ -121,6 +123,7 @@ const CASINO_GAME_SCREEN_IDS = new Set([
 // --- MÀN HÌNH 0: TRANG CHỦ (GAMES) ---
 const GAMES = [
   { id: 'baicao', name: 'Bài Cào', image: 'https://casinocorona.vn/wp-content/uploads/2025/07/baccarat.jpg' },
+  { id: 'baccarat', name: 'Baccarat', image: 'https://casinocorona.vn/wp-content/uploads/2025/07/baccarat.jpg' },
   { id: 'tigerbaccarat', name: 'Tiger Baccarat', image: 'https://casinocorona.vn/wp-content/uploads/2025/07/tiger-bacarat.jpg' },
   { id: 'baccaratlongho', name: 'Baccarat Long Hổ', image: 'https://casinocorona.vn/wp-content/uploads/2025/08/dragon-tiger-thumn.jpg' },
   { id: 'texas', name: "Xì Tố Texas Hold 'em", image: 'https://casinocorona.vn/wp-content/uploads/2025/08/texas-holdem.jpg' },
@@ -2164,6 +2167,7 @@ export default function App() {
     | 'texas'
     | 'russian'
     | 'baicao'
+    | 'baccarat'
     | 'tigerbaccarat'
     | 'baccaratlongho'
     | 'slots'
@@ -2515,6 +2519,8 @@ export default function App() {
     content = <RussianPoker onBack={() => setCurrentScreen('casino')} />;
   } else if (currentScreen === 'baicao') {
     content = <BaiCao onBack={() => setCurrentScreen('casino')} />;
+  } else if (currentScreen === 'baccarat') {
+    content = <Baccarat onBack={() => setCurrentScreen('casino')} />;
   } else if (currentScreen === 'tigerbaccarat') {
     content = <TigerBaccarat onBack={() => setCurrentScreen('casino')} user={user} onUpdateBalance={updateBalance} />;
   } else if (currentScreen === 'baccaratlongho') {
